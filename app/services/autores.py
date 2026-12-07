@@ -1,40 +1,33 @@
-"""Lógica de negocio y CRUD de autores."""
-from sqlmodel import Session, select
-
+"""Lógica de negocio de autores."""
 from ..exceptions import NoEncontrado
 from ..models import Autor, AutorCreate, AutorUpdate
+from ..repositories import AutorRepository
 
 
-def obtener_autor(session: Session, autor_id: int) -> Autor:
-    autor = session.get(Autor, autor_id)
-    if autor is None:
-        raise NoEncontrado(f"Autor {autor_id} no existe")
-    return autor
+class AutorService:
+    def __init__(self, autores: AutorRepository):
+        self.autores = autores
 
+    def obtener_autor(self, autor_id: int) -> Autor:
+        autor = self.autores.obtener(autor_id)
+        if autor is None:
+            raise NoEncontrado(f"Autor {autor_id} no existe")
+        return autor
 
-def crear_autor(session: Session, datos: AutorCreate) -> Autor:
-    autor = Autor.model_validate(datos)
-    session.add(autor)
-    session.commit()
-    session.refresh(autor)
-    return autor
+    def crear_autor(self, datos: AutorCreate) -> Autor:
+        autor = Autor.model_validate(datos)
+        self.autores.guardar(autor)
+        return autor
 
+    def listar_autores(self) -> list[Autor]:
+        return self.autores.listar()
 
-def listar_autores(session: Session) -> list[Autor]:
-    return list(session.exec(select(Autor).order_by(Autor.id)).all())
+    def actualizar_autor(self, autor_id: int, datos: AutorUpdate) -> Autor:
+        autor = self.obtener_autor(autor_id)
+        autor.sqlmodel_update(datos.model_dump(exclude_unset=True))
+        self.autores.guardar(autor)
+        return autor
 
-
-def actualizar_autor(session: Session, autor_id: int, datos: AutorUpdate) -> Autor:
-    autor = obtener_autor(session, autor_id)
-    autor.sqlmodel_update(datos.model_dump(exclude_unset=True))
-    session.add(autor)
-    session.commit()
-    session.refresh(autor)
-    return autor
-
-
-def eliminar_autor(session: Session, autor_id: int) -> None:
-    autor = obtener_autor(session, autor_id)
-    session.delete(autor)  # SQLAlchemy limpia la tabla intermedia
-    session.commit()
-
+    def eliminar_autor(self, autor_id: int) -> None:
+        autor = self.obtener_autor(autor_id)
+        self.autores.eliminar(autor)  # SQLAlchemy limpia la tabla intermedia

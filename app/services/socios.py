@@ -1,49 +1,42 @@
-"""Lógica de negocio y CRUD de socios."""
-from sqlalchemy.exc import IntegrityError
-from sqlmodel import Session, select
-
-from ..exceptions import Conflicto, NoEncontrado
-from ..models import Prestamo, Socio, SocioCreate, SocioUpdate
+"""Lógica de negocio de socios."""
+from ..exceptions import Conflicto, ErrorIntegridad, NoEncontrado
+from ..models import Socio, SocioCreate, SocioUpdate
+from ..repositories import PrestamoRepository, SocioRepository
 
 MSG_EMAIL = "Ya existe un socio con ese email"
 
 
-def _guardar_socio(session: Session, socio: Socio) -> Socio:
-    session.add(socio)
-    try:
-        session.commit()
-    except IntegrityError:
-        session.rollback()
-        raise Conflicto(MSG_EMAIL)
-    session.refresh(socio)
-    return socio
+class SocioService:
+    def __init__(self, socios: SocioRepository, prestamos: PrestamoRepository):
+        self.socios = socios
+        self.prestamos = prestamos
 
+    def _guardar(self, socio: Socio) -> Socio:
+        try:
+            self.socios.guardar(socio)
+        except ErrorIntegridad:
+            raise Conflicto(MSG_EMAIL)
+        return socio
 
-def obtener_socio(session: Session, socio_id: int) -> Socio:
-    socio = session.get(Socio, socio_id)
-    if socio is None:
-        raise NoEncontrado(f"Socio {socio_id} no existe")
-    return socio
+    def obtener_socio(self, socio_id: int) -> Socio:
+        socio = self.socios.obtener(socio_id)
+        if socio is None:
+            raise NoEncontrado(f"Socio {socio_id} no existe")
+        return socio
 
+    def crear_socio(self, datos: SocioCreate) -> Socio:
+        return self._guardar(Socio.model_validate(datos))
 
-def crear_socio(session: Session, datos: SocioCreate) -> Socio:
-    return _guardar_socio(session, Socio.model_validate(datos))
+    def listar_socios(self) -> list[Socio]:
+        return self.socios.listar()
 
+    def actualizar_socio(self, socio_id: int, datos: SocioUpdate) -> Socio:
+        socio = self.obtener_socio(socio_id)
+        socio.sqlmodel_update(datos.model_dump(exclude_unset=True))
+        return self._guardar(socio)
 
-def listar_socios(session: Session) -> list[Socio]:
-    return list(session.exec(select(Socio).order_by(Socio.id)).all())
-
-
-def actualizar_socio(session: Session, socio_id: int, datos: SocioUpdate) -> Socio:
-    socio = obtener_socio(session, socio_id)
-    socio.sqlmodel_update(datos.model_dump(exclude_unset=True))
-    return _guardar_socio(session, socio)
-
-
-def eliminar_socio(session: Session, socio_id: int) -> None:
-    socio = obtener_socio(session, socio_id)
-    if session.exec(select(Prestamo).where(Prestamo.socio_id == socio_id)).first():
-        raise Conflicto(f"Socio {socio_id} tiene préstamos asociados")
-    session.delete(socio)
-    session.commit()
-
+    def eliminar_socio(self, socio_id: int) -> None:
+        socio = self.obtener_socio(socio_id)
+        if self.prestamos.existe_para_socio(socio_id):
+            raise Conflicto(f"Socio {socio_id} tiene préstamos asociados")
+        self.socios.eliminar(socio)

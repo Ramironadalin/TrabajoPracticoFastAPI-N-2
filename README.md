@@ -8,11 +8,12 @@ API REST para gestionar el catálogo de una biblioteca y sus préstamos.
 app/
   main.py          # app FastAPI + traducción de excepciones a HTTP
   database.py      # conexión y sesión de la base de datos (SQLite por defecto)
-  dependencies.py  # dependencias inyectables (get_hoy)
-  exceptions.py    # excepciones de dominio (NoEncontrado, Conflicto, Prohibido)
+  dependencies.py  # dependencias inyectables (get_hoy, repositories y services)
+  exceptions.py    # excepciones de dominio (NoEncontrado, Conflicto, Prohibido, ErrorIntegridad)
   models/          # Clases (entidades de la base de datos)
+  repositories/    # Acceso a datos: única capa que usa la Session (consultas, commit, rollback)
   routers/         # Rutas (API, endpoints)
-  services/        # Lógica de negocio (CRUD y reglas de negocio)
+  services/        # Lógica de negocio (reglas); usan repositories, nunca la base directamente
 tests/             # pytest con SQLite en memoria
 ```
 
@@ -67,7 +68,10 @@ Orden de validación al prestar: 404 → 403 (inactivo) → 409 (límite de 3) �
 
 ## Decisiones de diseño
 
-- Las reglas viven en `services/`; los routers no tienen `if` de negocio.
+- Arquitectura en capas: `router → service → repository → base de datos`. Cada capa solo conoce a la de abajo.
+- Los `repositories/` son los únicos que reciben la `Session` y ejecutan consultas, `commit` y `rollback`. Devuelven `None` si no existe una entidad; decidir el 404 le corresponde al service.
+- Las reglas viven en `services/`, que reciben sus repositories por constructor; los routers no tienen `if` de negocio.
+- La inyección de dependencias (`dependencies.py`) arma la cadena `Session → repository → service` por request.
 - Los servicios lanzan errores de dominio (`NoEncontrado`, `Conflicto`, `Prohibido`) y
   `main.py` los mapea a 404 / 409 / 403.
 - Las unicidades (ISBN, email) se garantizan con índices únicos en la base; el servicio
